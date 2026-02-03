@@ -22,6 +22,7 @@ class UserEditorApp(QMainWindow):
         self.template_usuario = None
         self.team_id_map = {}
         self.platform_users_map = {}
+        self.email_to_name_map = {}
         self.ramais_existentes = set()
         self.template_loaded = False
         self.teams_loaded = False
@@ -38,7 +39,8 @@ class UserEditorApp(QMainWindow):
         QTimer.singleShot(50, self.carregar_dados_iniciais)
 
     def setup_connections_and_thread(self):
-        self.load_xlsx_button.clicked.connect(self.carregar_em_massa_xlsx)
+        self.load_xlsx_button.clicked.connect(lambda: self.carregar_xlsx(modo='inclusao'))
+        self.load_depara_button.clicked.connect(lambda: self.carregar_xlsx(modo='depara'))
         self.compare_button.clicked.connect(self.comparar_com_xlsx)
         self.set_all_teams_button.clicked.connect(self.definir_time_para_todos)
         self.save_button.clicked.connect(self.salvar_arquivo_json)
@@ -59,6 +61,7 @@ class UserEditorApp(QMainWindow):
 
     def set_ui_enabled(self, enabled, loading_message=""):
         self.load_xlsx_button.setEnabled(enabled)
+        self.load_depara_button.setEnabled(enabled)
         self.right_panel_group.setEnabled(enabled)
         has_data = enabled and len(self.dados_usuarios) > 0
         self.compare_button.setEnabled(has_data)
@@ -91,6 +94,7 @@ class UserEditorApp(QMainWindow):
         try:
             self.team_id_map = {team['name']: team['id'] for team in teams_list if 'id' in team and 'name' in team}
             self.platform_users_map = {}
+            self.email_to_name_map = {}
             self.ramais_existentes = set()
             for team in teams_list:
                 team_info = {'name': team.get('name')}
@@ -102,6 +106,11 @@ class UserEditorApp(QMainWindow):
                     if lookup_key not in self.platform_users_map:
                         self.platform_users_map[lookup_key] = []
                     self.platform_users_map[lookup_key].append(team_info)
+                    
+                    email = assignee.get('email')
+                    if email:
+                        self.email_to_name_map[str(email).strip().lower()] = lookup_key
+
                     ramal = assignee.get('extension_number')
                     if ramal:
                         self.ramais_existentes.add(str(ramal))
@@ -120,27 +129,62 @@ class UserEditorApp(QMainWindow):
         self.set_ui_enabled(True)
         self.statusBar().showMessage("Falha na operação de API.")
         
-    def carregar_em_massa_xlsx(self):
+    def carregar_xlsx(self, modo='inclusao'):
         if not (self.template_loaded and self.teams_loaded):
             QMessageBox.warning(self, "Aviso", "Aguarde o carregamento completo dos dados iniciais da API.")
             return
         
-        caminho, _ = QFileDialog.getOpenFileName(self, "Abrir Planilha de Usuários", "", "Excel Files (*.xlsx)")
+        caminho, _ = QFileDialog.getOpenFileName(self, "Abrir Planilha", "", "Excel Files (*.xlsx)")
         if not caminho: return
 
         try:
             self.set_ui_enabled(False, "Processando planilha...")
             QApplication.processEvents()
             
-            all_sheets_data = pd.read_excel(caminho, sheet_name=None, header=2)
-            combined_df = pd.concat(all_sheets_data.values(), ignore_index=True)
+            # Lê sem cabeçalho para detectar dinamicamente a linha de cabeçalho
+            all_sheets_data = pd.read_excel(caminho, sheet_name=None, header=None)
+            dfs_to_concat = []
+
+            for _, df in all_sheets_data.items():
+                header_idx = -1
+                # Procura a linha de cabeçalho nas primeiras 20 linhas
+                for i in range(min(20, len(df))):
+                    # Verifica se 'email' está presente nos valores da linha (case-insensitive)
+                    row_values = df.iloc[i].astype(str).str.strip().str.lower()
+                    if row_values.isin(['email', 'e-mail']).any():
+                        header_idx = i
+                        break
+                
+                if header_idx != -1:
+                    df.columns = df.iloc[header_idx]
+                    df = df.iloc[header_idx+1:].reset_index(drop=True)
+                else:
+                    # Fallback: Padrão antigo (Header na linha 3 do Excel, índice 2)
+                    if len(df) > 2:
+                        df.columns = df.iloc[2]
+                        df = df.iloc[3:].reset_index(drop=True)
+                
+                # Remove colunas vazias ou sem nome que podem quebrar o processamento
+                df = df.loc[:, df.columns.notna()]
+                dfs_to_concat.append(df)
+
+            if not dfs_to_concat:
+                raise ValueError("Nenhum dado encontrado na planilha.")
+
+            combined_df = pd.concat(dfs_to_concat, ignore_index=True)
 
             resposta = QMessageBox.question(self, 'Gerar Ramais?', 'Deseja gerar ramais únicos por time?', QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
             gerar_ramais_flag = (resposta == QMessageBox.Yes)
             
+            campos_obrigatorios = None
+            if modo == 'depara':
+                campos_obrigatorios = ['email']
+
             novos, nao_encontrados, times_sem_id = processar_dataframe(
                 combined_df, self.template_usuario, self.platform_users_map, 
-                gerar_ramais=gerar_ramais_flag, ramais_existentes=self.ramais_existentes.copy(), team_id_map=self.team_id_map
+                gerar_ramais=gerar_ramais_flag, ramais_existentes=self.ramais_existentes.copy(), team_id_map=self.team_id_map,
+                campos_obrigatorios=campos_obrigatorios,
+                email_to_name_map=self.email_to_name_map
             )
             
             self.dados_usuarios = novos
@@ -190,6 +234,8 @@ class UserEditorApp(QMainWindow):
         self.user_list_widget.clear()
         for usuario in self.dados_usuarios:
             prefixo = "🆕" if usuario.get('is_new', True) else "🔄"
+            if usuario.get('status') == 'Inactive':
+                prefixo = "⛔"
             display_text = f"{prefixo} {usuario.get('first_name')} {usuario.get('last_name')} ({usuario.get('email')})"
             self.user_list_widget.addItem(display_text)
         self.user_list_widget.currentItemChanged.connect(self.on_user_selection_changed)

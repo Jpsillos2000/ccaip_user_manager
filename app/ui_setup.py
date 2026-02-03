@@ -17,7 +17,8 @@ def setup_ui(main_window):
     left_panel = QVBoxLayout()
     controls_group = QGroupBox("Ações")
     controls_layout = QVBoxLayout()
-    main_window.load_xlsx_button = QPushButton("Carregar Usuários (XLSX)")
+    main_window.load_xlsx_button = QPushButton("Carregar Usuários (Inclusão)")
+    main_window.load_depara_button = QPushButton("Carregar De/Para (Atualização)")
     main_window.compare_button = QPushButton("🔄 Comparar com XLSX")
     
     # <<< NOVO BOTÃO AQUI >>>
@@ -27,6 +28,7 @@ def setup_ui(main_window):
     main_window.save_csv_button = QPushButton("📄 Salvar em CSV")
     
     controls_layout.addWidget(main_window.load_xlsx_button)
+    controls_layout.addWidget(main_window.load_depara_button)
     controls_layout.addWidget(main_window.compare_button)
     controls_layout.addWidget(main_window.set_all_teams_button) # Adicionado ao layout
     controls_layout.addWidget(main_window.save_button)

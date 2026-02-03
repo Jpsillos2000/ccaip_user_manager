@@ -21,9 +21,10 @@ def gerar_ramal_unico(prefixo, ramais_existentes):
         if sequencial >= 10**num_digitos_seq:
             return ""
 
-def processar_dataframe(df, template_usuario, platform_users_map, gerar_ramais=False, ramais_existentes=None, team_id_map=None):
+def processar_dataframe(df, template_usuario, platform_users_map, gerar_ramais=False, ramais_existentes=None, team_id_map=None, campos_obrigatorios=None, email_to_name_map=None):
     if ramais_existentes is None: ramais_existentes = set()
     if team_id_map is None: team_id_map = {}
+    if email_to_name_map is None: email_to_name_map = {}
 
     novos_usuarios, times_nao_encontrados, times_sem_id = [], set(), set()
 
@@ -32,7 +33,10 @@ def processar_dataframe(df, template_usuario, platform_users_map, gerar_ramais=F
     column_map = {col.lower().strip(): col for col in df.columns}
     
     # Define as colunas necessárias em minúsculo
-    colunas_necessarias = ['email', 'nome', 'sobrenome', 'cargo', 'time', 'matricula']
+    if campos_obrigatorios is None:
+        colunas_necessarias = ['email', 'nome', 'sobrenome', 'cargo', 'time', 'matricula']
+    else:
+        colunas_necessarias = [c.lower() for c in campos_obrigatorios]
     
     # Verifica se todas as colunas necessárias existem no mapa
     for col_necessaria in colunas_necessarias:
@@ -67,10 +71,27 @@ def processar_dataframe(df, template_usuario, platform_users_map, gerar_ramais=F
         
         lookup_key = f"{first_name} {last_name}".strip()
         
+        real_name_key = None
+        # 1. Tenta match exato pelo nome (Comportamento padrão)
+        if lookup_key and lookup_key in platform_users_map:
+            real_name_key = lookup_key
+        # 2. Se falhar, tenta match pelo e-mail (Novo comportamento robusto)
+        elif email_excel.lower() in email_to_name_map:
+            real_name_key = email_to_name_map[email_excel.lower()]
+            # Se encontrou pelo e-mail e o nome veio vazio da planilha, preenche com o da plataforma
+            if not first_name:
+                parts = real_name_key.split()
+                if len(parts) > 1:
+                    first_name = parts[0]
+                    last_name = " ".join(parts[1:])
+                else:
+                    first_name = real_name_key
+                    last_name = ""
+
         active_team_names = set()
-        if lookup_key in platform_users_map:
+        if real_name_key:
             novo_usuario['is_new'] = False
-            active_team_names.update(team['name'] for team in platform_users_map[lookup_key])
+            active_team_names.update(team['name'] for team in platform_users_map[real_name_key])
         else:
             novo_usuario['is_new'] = True
         
@@ -95,18 +116,27 @@ def processar_dataframe(df, template_usuario, platform_users_map, gerar_ramais=F
         matricula_excel = get_value('matricula')
         agent_number = str(matricula_excel) if pd.notna(matricula_excel) else None
 
+        # Lógica para definir status baseado na coluna 'Ação'
+        acao_val = get_value('Ação')
+        if pd.isna(acao_val):
+            acao_val = get_value('Acao')
+        
+        acao_excel = str(acao_val or '').strip().upper()
+        status_usuario = 'Inactive' if acao_excel == 'REMOVER' else 'Active'
+
         novo_usuario.update({
             'email': email_excel, 
             'first_name': first_name, 
             'last_name': last_name,
             'agent_number': agent_number,
             'extension_number': ramal_gerado,
+            'status': status_usuario,
             'location': "", 'alias': "", 'new_email': ""
         })
 
         cargo = str(get_value('Cargo')).strip()
         for role in novo_usuario.get('roles') or []:
-            role['value'] = 1 if (cargo == 'Supervisor' and role['name'] == 'Manager Atendente') or (cargo == 'Atendente' and role['name'] == 'Agent') else 0
+            role['value'] = 1 if (cargo == 'Supervisor' and role['name'] == 'Manager Team') or (cargo == 'Atendente' and role['name'] == 'Agent') else 0
         
         for team in novo_usuario.get('teams') or []:
             team['value'] = 1 if team['name'] in active_team_names else 0
