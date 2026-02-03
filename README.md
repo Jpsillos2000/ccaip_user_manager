@@ -31,6 +31,23 @@ Este é um projeto de uma aplicação de desktop desenvolvida em Python com PyQt
 
 ---
 
+## 🌐 Versão Web (Beta)
+
+Agora o projeto conta com uma interface web moderna baseada em FastAPI!
+
+### Como executar:
+1. Certifique-se de ter as dependências instaladas:
+   ```bash
+   pip install fastapi uvicorn python-multipart
+   ```
+2. Inicie o servidor:
+   ```bash
+   python -m uvicorn web.main:app --reload
+   ```
+3. Acesse no seu navegador: `http://localhost:8000`
+
+---
+
 ## 🛠️ Tecnologias Utilizadas
 
 * **Python 3**

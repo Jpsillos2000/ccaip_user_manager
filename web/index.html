@@ -1,0 +1,344 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CCAIP User Manager Web</title>
+    <!-- Bootstrap 5 CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <!-- Material Icons -->
+    <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Roboto', sans-serif; background-color: #f8f9fa; }
+        .navbar { background-color: #2c3e50; }
+        .card { border: none; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        .drop-zone { border: 2px dashed #bdc3c7; border-radius: 12px; padding: 30px; text-align: center; background: white; cursor: pointer; transition: all 0.3s; }
+        .drop-zone:hover, .drop-zone.active { border-color: #3498db; background: #f1f9ff; }
+        .action-btn { cursor: pointer; color: #7f8c8d; }
+        .action-btn:hover { color: #3498db; }
+        .loading-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.8); z-index: 9999; justify-content: center; align-items: center; flex-direction: column; }
+    </style>
+</head>
+<body>
+
+<div class="loading-overlay" id="loader">
+    <div class="spinner-border text-primary" role="status"></div>
+    <span class="mt-2 fw-medium">Processando...</span>
+</div>
+
+<nav class="navbar navbar-dark mb-4">
+    <div class="container">
+        <span class="navbar-brand mb-0 h1 d-flex align-items-center">
+            <i class="material-icons me-2">manage_accounts</i> CCAIP User Manager
+        </span>
+    </div>
+</nav>
+
+<div class="container">
+    <div class="row">
+        <!-- Sidebar -->
+        <div class="col-md-4">
+            <div class="card p-4">
+                <h5 class="card-title mb-3">Configuração</h5>
+                <button class="btn btn-outline-primary w-100 d-flex justify-content-center align-items-center" id="btnConfig">
+                    <i class="material-icons me-2">sync</i> Sincronizar APIs
+                </button>
+                <div id="configStatus" class="form-text text-center mt-2">Aguardando...</div>
+                
+                <hr>
+                <h5 class="card-title mb-3">Processamento</h5>
+                <select class="form-select mb-2" id="modoOperacao">
+                    <option value="inclusao">Inclusão Total</option>
+                    <option value="depara">De/Para (Atualização)</option>
+                </select>
+                <div class="form-check form-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="gerarRamais">
+                    <label class="form-check-label" for="gerarRamais">Gerar Ramais</label>
+                </div>
+                <div class="drop-zone mb-3" id="dropZone">
+                    <i class="material-icons" style="font-size: 36px; color: #bdc3c7;">cloud_upload</i>
+                    <p class="mb-0 small">Arraste ou clique</p>
+                    <input type="file" id="fileInput" hidden accept=".xlsx">
+                </div>
+                <div id="fileName" class="text-center small text-muted mb-2"></div>
+                <button class="btn btn-primary w-100 disabled" id="btnProcess">🚀 Processar</button>
+            </div>
+
+            <div class="card p-4">
+                <h5 class="card-title mb-3">Ações em Massa</h5>
+                <button class="btn btn-outline-secondary w-100 mb-2 disabled" id="btnSetTeamAll">
+                    👥 Definir Time para Todos
+                </button>
+                <button class="btn btn-outline-secondary w-100 disabled" id="btnAddManual">
+                    ➕ Adicionar Manual
+                </button>
+                <hr>
+                <div class="d-grid gap-2">
+                    <button class="btn btn-success disabled" id="btnExportCsv">📄 Baixar CSV</button>
+                    <button class="btn btn-outline-success disabled" id="btnExportJson">💾 Baixar JSON</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Main Content -->
+        <div class="col-md-8">
+            <div class="card p-4">
+                <div class="d-flex justify-content-between align-items-center mb-3">
+                    <h5 class="card-title mb-0">Usuários</h5>
+                    <span class="badge bg-secondary" id="userCount">0</span>
+                </div>
+                <div class="table-responsive" style="max-height: 650px;">
+                    <table class="table table-hover align-middle table-sm" id="userTable">
+                        <thead class="table-light">
+                            <tr>
+                                <th>St</th>
+                                <th>Nome</th>
+                                <th>Email</th>
+                                <th>Time(s)</th>
+                                <th>Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody id="userTableBody">
+                            <tr><td colspan="5" class="text-center py-4 text-muted">Sem dados</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Edit User -->
+<div class="modal fade" id="editUserModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Editar Usuário</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" id="editUserIndex">
+                <div class="mb-3">
+                    <label class="form-label">Nome</label>
+                    <input type="text" class="form-control" id="editFirstName">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Sobrenome</label>
+                    <input type="text" class="form-control" id="editLastName">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Email</label>
+                    <input type="email" class="form-control" id="editEmail">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Ramal</label>
+                    <input type="text" class="form-control" id="editExtension">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label">Status</label>
+                    <select class="form-select" id="editStatus">
+                        <option value="Active">Ativo</option>
+                        <option value="Inactive">Inativo</option>
+                    </select>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" id="btnSaveUser">Salvar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal Set Team -->
+<div class="modal fade" id="setTeamModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Definir Time para Todos</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+                <p>Selecione o time que será aplicado a <b>TODOS</b> os usuários listados:</p>
+                <select class="form-select" id="teamSelectAll"></select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" id="btnConfirmSetTeam">Aplicar</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+    let processedUsers = [];
+    let availableTeams = [];
+    let configLoaded = false;
+
+    // UI Refs
+    const loader = document.getElementById('loader');
+    const userTableBody = document.getElementById('userTableBody');
+    const userCount = document.getElementById('userCount');
+    
+    // Modals
+    const editModal = new bootstrap.Modal(document.getElementById('editUserModal'));
+    const setTeamModal = new bootstrap.Modal(document.getElementById('setTeamModal'));
+
+    // Init
+    document.getElementById('btnConfig').onclick = async () => {
+        toggleLoader(true);
+        try {
+            await fetch('/api/config');
+            const resTeams = await fetch('/api/teams');
+            availableTeams = await resTeams.json();
+            
+            // Populate Team Select
+            const teamSelect = document.getElementById('teamSelectAll');
+            teamSelect.innerHTML = '';
+            availableTeams.forEach(t => {
+                teamSelect.innerHTML += `<option value="${t.name}">${t.name}</option>`;
+            });
+
+            configLoaded = true;
+            document.getElementById('configStatus').innerHTML = '<span class="text-success">✅ OK</span>';
+            checkReady();
+        } catch(e) { alert(e); }
+        toggleLoader(false);
+    };
+
+    // File Upload
+    const fileInput = document.getElementById('fileInput');
+    document.getElementById('dropZone').onclick = () => fileInput.click();
+    fileInput.onchange = (e) => {
+        if(e.target.files[0]) {
+            document.getElementById('fileName').innerText = e.target.files[0].name;
+            checkReady();
+        }
+    };
+
+    function checkReady() {
+        if(configLoaded && fileInput.files.length) document.getElementById('btnProcess').classList.remove('disabled');
+    }
+
+    // Process
+    document.getElementById('btnProcess').onclick = async () => {
+        const fd = new FormData();
+        fd.append('file', fileInput.files[0]);
+        fd.append('modo', document.getElementById('modoOperacao').value);
+        fd.append('gerar_ramais', document.getElementById('gerarRamais').checked);
+        
+        toggleLoader(true);
+        try {
+            const res = await fetch('/api/process', {method:'POST', body:fd});
+            const data = await res.json();
+            if(res.ok) {
+                processedUsers = data.users;
+                renderTable();
+                enableActions();
+            } else alert(data.detail);
+        } catch(e) { alert(e); }
+        toggleLoader(false);
+    };
+
+    function enableActions() {
+        ['btnExportCsv', 'btnExportJson', 'btnSetTeamAll', 'btnAddManual'].forEach(id => 
+            document.getElementById(id).classList.remove('disabled'));
+    }
+
+    function renderTable() {
+        userTableBody.innerHTML = '';
+        userCount.innerText = processedUsers.length;
+        processedUsers.forEach((u, idx) => {
+            const emoji = u.status === 'Inactive' ? '⛔' : (u.is_new ? '🆕' : '🔄');
+            const teams = (u.teams || []).filter(t => t.value === 1).map(t => t.name).join(', ');
+            
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td>${emoji}</td>
+                <td>${u.first_name} ${u.last_name}</td>
+                <td><small>${u.email}</small></td>
+                <td><small>${teams}</small></td>
+                <td><i class="material-icons action-btn" onclick="openEdit(${idx})">edit</i></td>
+            `;
+            userTableBody.appendChild(tr);
+        });
+    }
+
+    // Edit User
+    window.openEdit = (idx) => {
+        const u = processedUsers[idx];
+        document.getElementById('editUserIndex').value = idx;
+        document.getElementById('editFirstName').value = u.first_name;
+        document.getElementById('editLastName').value = u.last_name;
+        document.getElementById('editEmail').value = u.email;
+        document.getElementById('editExtension').value = u.extension_number || '';
+        document.getElementById('editStatus').value = u.status || 'Active';
+        editModal.show();
+    };
+
+    document.getElementById('btnSaveUser').onclick = async () => {
+        const idx = document.getElementById('editUserIndex').value;
+        const payload = {
+            first_name: document.getElementById('editFirstName').value,
+            last_name: document.getElementById('editLastName').value,
+            email: document.getElementById('editEmail').value,
+            extension_number: document.getElementById('editExtension').value,
+            status: document.getElementById('editStatus').value
+        };
+        
+        toggleLoader(true);
+        await fetch(`/api/users/update/${idx}`, {
+            method: 'POST',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        
+        // Update local
+        Object.assign(processedUsers[idx], payload);
+        renderTable();
+        editModal.hide();
+        toggleLoader(false);
+    };
+
+    // Set Team All
+    document.getElementById('btnSetTeamAll').onclick = () => setTeamModal.show();
+    document.getElementById('btnConfirmSetTeam').onclick = async () => {
+        const teamName = document.getElementById('teamSelectAll').value;
+        const fd = new FormData(); fd.append('team_name', teamName);
+        
+        toggleLoader(true);
+        await fetch('/api/users/set_all_teams', {method: 'POST', body: fd});
+        
+        // Update local (naive)
+        processedUsers.forEach(u => {
+            if(!u.teams) return;
+            u.teams.forEach(t => t.value = (t.name === teamName ? 1 : 0));
+        });
+        renderTable();
+        setTeamModal.hide();
+        toggleLoader(false);
+    };
+
+    // Exports
+    document.getElementById('btnExportCsv').onclick = () => window.location.href = '/api/export/csv';
+    document.getElementById('btnExportJson').onclick = () => window.location.href = '/api/export/json';
+    
+    // Add Manual (Simples, cria um dummy user e abre edição)
+    document.getElementById('btnAddManual').onclick = async () => {
+        const payload = { email: 'novo@usuario.com', first_name: 'Novo', last_name: 'Usuário' };
+        await fetch('/api/users/add', {
+            method: 'POST', 
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify(payload)
+        });
+        // Reload list logic idealmente viria do backend, mas aqui simulamos
+        processedUsers.push({...payload, is_new: true, status: 'Active', teams: []});
+        renderTable();
+        // Abre edição do último
+        openEdit(processedUsers.length - 1);
+    };
+
+    function toggleLoader(show) { loader.style.display = show ? 'flex' : 'none'; }
+</script>
+</body>
+</html>

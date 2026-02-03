@@ -4,3 +4,6 @@ requests
 python-dotenv
 pandas
 openpyxl
+fastapi
+uvicorn
+python-multipart
